@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "ops_center_ui",
+  "ops_project": "ops_center_ui",
+  "gate": {
+    "command": "scripts/quality.sh gate",
+    "fix_command": "scripts/quality.sh fix",
+    "test_command": "scripts/quality.sh test",
+    "attest": true
+  },
+  "docs": {
+    "agents": "AGENTS.md"
+  },
+  "risk_paths": [
+    "lib/ops_center/ui/**",
+    "priv/**",
+    "mix.exs",
+    "mix.lock"
+  ]
+}

@@ -1,0 +1,2 @@
+# Quality allowlist — no ratcheted debt currently.
+# Format: <category><TAB><path>
