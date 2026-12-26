@@ -86,32 +86,66 @@ defmodule OpsCenter.Ui.CoreComponents do
       <.button>Send!</.button>
       <.button phx-click="go" variant="primary">Send!</.button>
       <.button navigate={~p"/"}>Home</.button>
+      <.button phx-click="stop" variant="danger" size="sm" confirm="Stop all replicas?">Stop</.button>
+      <.button disabled_reason="Only admins can restart servers.">Restart</.button>
+
+  `disabled_reason` disables the button and tells the user why: as a
+  tooltip, and as text for screen readers. `confirm` asks the browser
+  before the click is sent; for an effect worth a full sentence or a typed
+  name, use `OpsCenter.Ui.CyberComponents.confirm/1`.
   """
-  attr(:rest, :global, include: ~w(href navigate patch method download name value disabled))
+  attr(:rest, :global, include: ~w(href navigate patch method download name value disabled type))
   attr(:class, :any)
-  attr(:variant, :string, values: ~w(primary))
+  attr(:variant, :string, values: ~w(primary secondary danger ghost))
+  attr(:size, :string, default: nil, values: [nil, "xs", "sm", "md"])
+  attr(:confirm, :string, default: nil)
+  attr(:disabled_reason, :string, default: nil)
   slot(:inner_block, required: true)
 
   def button(%{rest: rest} = assigns) do
-    variants = %{"primary" => "btn-primary", nil => "btn-primary btn-soft"}
+    variants = %{
+      "primary" => "btn-primary",
+      "secondary" => "btn-secondary btn-outline",
+      "danger" => "btn-error",
+      "ghost" => "btn-ghost",
+      nil => "btn-primary btn-soft"
+    }
+
+    sizes = %{nil => nil, "xs" => "btn-xs", "sm" => "btn-sm", "md" => nil}
 
     assigns =
-      assign_new(assigns, :class, fn ->
-        ["btn", Map.fetch!(variants, assigns[:variant])]
+      assigns
+      |> assign_new(:class, fn ->
+        ["btn", Map.fetch!(variants, assigns[:variant]), Map.fetch!(sizes, assigns.size)]
+      end)
+      |> update(:rest, fn rest ->
+        if assigns.confirm, do: Map.put(rest, :"data-confirm", assigns.confirm), else: rest
       end)
 
-    if rest[:href] || rest[:navigate] || rest[:patch] do
-      ~H"""
-      <.link class={@class} {@rest}>
-        {render_slot(@inner_block)}
-      </.link>
-      """
-    else
-      ~H"""
-      <button class={@class} {@rest}>
-        {render_slot(@inner_block)}
-      </button>
-      """
+    cond do
+      assigns.disabled_reason ->
+        ~H"""
+        <span class="inline-block" title={@disabled_reason}>
+          <button class={@class} {Map.drop(@rest, [:href, :navigate, :patch, :"phx-click"])} disabled>
+            {render_slot(@inner_block)}
+            <span class="sr-only">{@disabled_reason}</span>
+          </button>
+        </span>
+        """
+
+      rest[:href] || rest[:navigate] || rest[:patch] ->
+        ~H"""
+        <.link class={@class} {@rest}>
+          {render_slot(@inner_block)}
+        </.link>
+        """
+
+      true ->
+        ~H"""
+        <button class={@class} {@rest}>
+          {render_slot(@inner_block)}
+        </button>
+        """
     end
   end
 
@@ -352,9 +386,15 @@ defmodule OpsCenter.Ui.CoreComponents do
 
   slot :col, required: true do
     attr(:label, :string)
+
+    attr(:hide_below, :atom,
+      values: [:sm, :md, :lg, :xl],
+      doc: "hide the column on narrower screens"
+    )
   end
 
   slot(:action, doc: "the slot for showing user actions in the last table column")
+  slot(:empty, doc: "shown in place of the rows when the list is empty")
 
   def table(assigns) do
     assigns =
@@ -366,18 +406,23 @@ defmodule OpsCenter.Ui.CoreComponents do
     <table class="table table-zebra">
       <thead>
         <tr>
-          <th :for={col <- @col}>{col[:label]}</th>
+          <th :for={col <- @col} class={hide_class(col[:hide_below])}>{col[:label]}</th>
           <th :if={@action != []}>
             <span class="sr-only">Actions</span>
           </th>
         </tr>
       </thead>
       <tbody id={@id} phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}>
+        <tr :if={@empty != [] and @rows == []}>
+          <td colspan={length(@col) + if(@action != [], do: 1, else: 0)} class="text-center py-6">
+            {render_slot(@empty)}
+          </td>
+        </tr>
         <tr :for={row <- @rows} id={@row_id && @row_id.(row)}>
           <td
             :for={col <- @col}
             phx-click={@row_click && @row_click.(row)}
-            class={@row_click && "hover:cursor-pointer"}
+            class={[hide_class(col[:hide_below]), @row_click && "hover:cursor-pointer"]}
           >
             {render_slot(col, @row_item.(row))}
           </td>
@@ -391,6 +436,34 @@ defmodule OpsCenter.Ui.CoreComponents do
         </tr>
       </tbody>
     </table>
+    """
+  end
+
+  defp hide_class(nil), do: nil
+  defp hide_class(:sm), do: "hidden sm:table-cell"
+  defp hide_class(:md), do: "hidden md:table-cell"
+  defp hide_class(:lg), do: "hidden lg:table-cell"
+  defp hide_class(:xl), do: "hidden xl:table-cell"
+
+  @doc """
+  An input with a sentence-case label, help text and errors. Takes every
+  attribute `input/1` takes, plus `help`.
+
+      <.field field={@form[:domain]} label="Domain" help="The public address of this mission." />
+  """
+  attr(:help, :string, default: nil)
+  attr(:rest, :global, include: ~w(field name value label type id options prompt errors multiple
+     checked class placeholder required disabled autocomplete))
+
+  def field(assigns) do
+    help_id = assigns.help && "#{assigns.rest[:id] || assigns.rest[:name] || "field"}-help"
+    assigns = assign(assigns, :help_id, help_id)
+
+    ~H"""
+    <div>
+      <.input aria-describedby={@help_id} {@rest} />
+      <p :if={@help} id={@help_id} class="text-sm text-base-content/70 -mt-1 mb-2">{@help}</p>
+    </div>
     """
   end
 

@@ -12,91 +12,31 @@ defmodule OpsCenter.Ui.CyberComponents do
 
   import OpsCenter.Ui.CoreComponents, only: [icon: 1]
 
+  alias OpsCenter.Ui.Status
   alias Phoenix.LiveView.JS
 
   # ── Status Badge ──────────────────────────────────────────────────────
 
-  attr(:status, :atom, required: true)
+  attr(:status, :any,
+    required: true,
+    doc: "an atom or string; its tone comes from OpsCenter.Ui.Status"
+  )
+
+  attr(:label, :string, default: nil, doc: "the words to show; defaults to the humanised status")
   attr(:class, :string, default: nil)
 
   def status_badge(assigns) do
+    assigns = assign(assigns, :tone, Status.tone(assigns.status))
+
     ~H"""
-    <span class={[
-      "badge badge-sm font-medium",
-      status_color(@status),
-      @class
-    ]}>
-      <span class={[
-        "inline-block w-1.5 h-1.5 rounded-full mr-1",
-        status_dot_color(@status)
-      ]} />
-      {format_status(@status)}
+    <span class={["badge badge-sm font-medium", Status.badge_class(@tone), @class]}>
+      <span
+        class={["inline-block w-1.5 h-1.5 rounded-full mr-1", Status.dot_class(@tone)]}
+        aria-hidden="true"
+      />
+      {@label || Status.humanize(@status)}
     </span>
     """
-  end
-
-  defp status_color(status) do
-    case status do
-      s when s in [:online, :running, :passing, :completed, :ready, :deployed, :succeeded] ->
-        "badge-success"
-
-      s
-      when s in [
-             :warning,
-             :deploying,
-             :building,
-             :starting,
-             :replicating,
-             :in_progress,
-             :scheduled,
-             :queued
-           ] ->
-        "badge-warning"
-
-      s
-      when s in [:offline, :stopped, :stopping, :error, :errored, :failed, :critical, :cancelled] ->
-        "badge-error"
-
-      s when s in [:draining, :maintenance, :pending, :archived, :rolled_back] ->
-        "badge-info"
-
-      _ ->
-        "badge-ghost"
-    end
-  end
-
-  defp status_dot_color(status) do
-    case status do
-      s when s in [:online, :running, :passing, :completed, :ready, :deployed, :succeeded] ->
-        "bg-success animate-cyber-pulse"
-
-      s
-      when s in [
-             :warning,
-             :deploying,
-             :building,
-             :starting,
-             :replicating,
-             :in_progress,
-             :scheduled,
-             :queued
-           ] ->
-        "bg-warning animate-cyber-pulse"
-
-      s
-      when s in [:offline, :stopped, :stopping, :error, :errored, :failed, :critical, :cancelled] ->
-        "bg-error"
-
-      _ ->
-        "bg-info"
-    end
-  end
-
-  defp format_status(status) do
-    status
-    |> Atom.to_string()
-    |> String.replace("_", " ")
-    |> String.upcase()
   end
 
   # ── Metric Gauge ──────────────────────────────────────────────────────
@@ -118,7 +58,7 @@ defmodule OpsCenter.Ui.CyberComponents do
       >
         <span class="text-xs font-bold">{round(@clamped)}{@unit}</span>
       </div>
-      <span class="text-[0.65rem] tracking-wider text-base-content/60 uppercase">{@label}</span>
+      <span class="text-xs tracking-wider text-base-content/70 uppercase">{@label}</span>
     </div>
     """
   end
@@ -233,7 +173,7 @@ defmodule OpsCenter.Ui.CyberComponents do
       </div>
       <div class="stat-title">{@title}</div>
       <div class="stat-value text-primary">{@value}</div>
-      <div :if={@description} class="stat-desc text-base-content/50">{@description}</div>
+      <div :if={@description} class="stat-desc text-base-content/70">{@description}</div>
     </div>
     """
   end
@@ -334,42 +274,63 @@ defmodule OpsCenter.Ui.CyberComponents do
 
   # ── Empty State ───────────────────────────────────────────────────────
 
-  attr(:message, :string, default: "NO DATA FEED")
+  attr(:message, :string,
+    default: "Nothing to show yet.",
+    doc: "one sentence-case sentence: what is missing"
+  )
+
   attr(:icon_name, :string, default: "hero-inbox")
+  attr(:class, :string, default: nil)
+  slot(:action, doc: "what to do next: a link or a button")
 
   def empty_state(assigns) do
     ~H"""
-    <div class="flex flex-col items-center justify-center py-12 text-base-content/30">
-      <span class={[@icon_name, "size-12 mb-4"]} />
-      <p class="text-sm tracking-widest uppercase">{@message}</p>
-      <div class="hud-divider w-32 mt-4"></div>
+    <div class={["flex flex-col items-center justify-center py-12 text-base-content/70", @class]}>
+      <span class={[@icon_name, "size-12 mb-4 opacity-60"]} aria-hidden="true" />
+      <p class="text-sm">{@message}</p>
+      <div :if={@action != []} class="mt-4">{render_slot(@action)}</div>
     </div>
     """
   end
 
   # ── Page Header ───────────────────────────────────────────────────────
 
-  attr(:title, :string, required: true)
+  attr(:title, :string, required: true, doc: "shown as typed (names keep their case)")
   attr(:subtitle, :string, default: nil)
   attr(:id, :string, default: nil)
+
+  attr(:breadcrumbs, :list,
+    default: [],
+    doc: "`{label, path}` pairs, parent first; a nil path marks the current page"
+  )
+
   attr(:rest, :global)
   slot(:actions)
 
   def page_header(assigns) do
     ~H"""
-    <div id={@id} class="flex items-center justify-between mb-6" {@rest}>
-      <div>
+    <nav :if={@breadcrumbs != []} aria-label="Breadcrumb" class="text-sm text-base-content/70 mb-2">
+      <ol class="flex flex-wrap items-center gap-1">
+        <li :for={{{label, path}, i} <- Enum.with_index(@breadcrumbs)} class="flex items-center gap-1">
+          <span :if={i > 0} aria-hidden="true">/</span>
+          <.link :if={path} navigate={path} class="link link-hover">{label}</.link>
+          <span :if={!path} aria-current="page">{label}</span>
+        </li>
+      </ol>
+    </nav>
+    <div id={@id} class="flex flex-wrap items-center justify-between gap-3 mb-6" {@rest}>
+      <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <span class="opscenter-page-header-marker text-sm font-bold">//</span>
-          <h1 class="opscenter-page-header-title text-xl font-bold tracking-wider">
-            {String.upcase(@title)}
+          <span class="opscenter-page-header-marker text-sm font-bold" aria-hidden="true">//</span>
+          <h1 class="opscenter-page-header-title text-xl font-bold tracking-wider break-words">
+            {@title}
           </h1>
         </div>
-        <p :if={@subtitle} class="text-xs tracking-wider text-base-content/40 uppercase mt-1 ml-6">
+        <p :if={@subtitle} class="text-sm text-base-content/70 mt-1 ml-6">
           {@subtitle}
         </p>
       </div>
-      <div :if={@actions != []} class="flex gap-2">
+      <div :if={@actions != []} class="flex flex-wrap gap-2">
         {render_slot(@actions)}
       </div>
     </div>
@@ -402,16 +363,17 @@ defmodule OpsCenter.Ui.CyberComponents do
         </div>
         <span
           :if={@actions == [] && is_nil(@status)}
-          class="text-[0.55rem] text-primary/20 tracking-widest"
+          class="text-xs text-primary/70 tracking-widest uppercase"
+          aria-hidden="true"
         >
-          DOSSIER
+          Dossier
         </span>
       </div>
 
       <%!-- Title block --%>
       <div class="px-4 pt-3 pb-2">
         <h3 class="text-sm font-bold tracking-wider text-primary">{@title}</h3>
-        <p :if={@subtitle} class="text-[0.6rem] tracking-wider text-base-content/40 uppercase mt-0.5">
+        <p :if={@subtitle} class="text-xs text-base-content/70 mt-0.5">
           {@subtitle}
         </p>
       </div>
@@ -421,7 +383,7 @@ defmodule OpsCenter.Ui.CyberComponents do
       <%!-- Field grid --%>
       <div class="px-4 py-2 grid grid-cols-2 gap-x-4 gap-y-1.5">
         <div :for={field <- @field} class="flex flex-col">
-          <span class="text-[0.55rem] tracking-widest text-secondary/60 uppercase">
+          <span class="text-xs tracking-wider text-secondary uppercase">
             {field.label}
           </span>
           <span class="text-xs font-mono text-base-content/70 truncate">{render_slot(field)}</span>
@@ -432,9 +394,9 @@ defmodule OpsCenter.Ui.CyberComponents do
       <div :if={@navigate} class="px-4 py-2 border-t border-primary/8 flex justify-end">
         <.link
           navigate={@navigate}
-          class="btn btn-xs btn-ghost text-primary/60 hover:text-primary tracking-widest text-[0.6rem] group-hover:text-primary"
+          class="btn btn-xs btn-ghost text-primary/80 hover:text-primary tracking-wider text-xs group-hover:text-primary"
         >
-          INSPECT >>
+          Open <span aria-hidden="true">&raquo;</span>
         </.link>
       </div>
     </div>
@@ -461,6 +423,120 @@ defmodule OpsCenter.Ui.CyberComponents do
         {label}
       </button>
     </div>
+    """
+  end
+
+  # ── Confirm Dialog ────────────────────────────────────────────────────
+
+  @doc """
+  A confirmation dialog that says what will happen. Hidden until opened
+  with `show_confirm/1`; the confirm button sends `on_confirm` as a form
+  submit (the form's values include `confirm_text` when `type_to_confirm` is
+  set).
+
+  With `type_to_confirm`, the user must type that text (a name) before the
+  browser lets the form submit. The server must still check it: the
+  browser check is a guard against slips, not a permission.
+
+      <.button phx-click={show_confirm("decommission")} variant="danger">Decommission</.button>
+      <.confirm id="decommission" title="Decommission db-prod-01?"
+        message="The server leaves the fleet. This cannot be undone."
+        confirm_label="Decommission" on_confirm="decommission"
+        type_to_confirm="db-prod-01" />
+  """
+  attr(:id, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:message, :string, required: true, doc: "one or two sentences: the effect of confirming")
+  attr(:confirm_label, :string, required: true)
+  attr(:cancel_label, :string, default: "Cancel")
+  attr(:on_confirm, :string, required: true, doc: "the event sent on confirm")
+  attr(:danger, :boolean, default: true)
+  attr(:type_to_confirm, :string, default: nil)
+  attr(:target, :any, default: nil)
+
+  def confirm(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={"#{@id}-title"}
+      class="hidden fixed inset-0 z-[10000] flex items-center justify-center bg-base-300/80 p-4"
+      phx-window-keydown={hide_confirm(@id)}
+      phx-key="escape"
+    >
+      <form
+        phx-submit={JS.push(@on_confirm) |> hide_confirm(@id)}
+        phx-target={@target}
+        class="cyber-card w-full max-w-md p-6 space-y-4"
+      >
+        <h2 id={"#{@id}-title"} class="text-lg font-bold">{@title}</h2>
+        <p class="text-sm text-base-content/80">{@message}</p>
+        <label :if={@type_to_confirm} class="block text-sm space-y-1">
+          <span>Type <strong class="font-mono">{@type_to_confirm}</strong> to confirm.</span>
+          <input
+            type="text"
+            name="confirm_text"
+            required
+            autocomplete="off"
+            pattern={pattern_literal(@type_to_confirm)}
+            class="input input-bordered w-full font-mono"
+          />
+        </label>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost" phx-click={hide_confirm(@id)}>
+            {@cancel_label}
+          </button>
+          <button type="submit" class={["btn", (@danger && "btn-error") || "btn-primary"]}>
+            {@confirm_label}
+          </button>
+        </div>
+      </form>
+    </div>
+    """
+  end
+
+  # An HTML `pattern` is compiled with the `v` flag, where escaping a
+  # character that needs none (`\-`, `\_`) is an error and the browser drops
+  # the pattern. Escape only the characters that are syntax.
+  defp pattern_literal(text), do: String.replace(text, ~r"[\\^$.*+?()[\]{}|/]", "\\\\\\0")
+
+  @doc "Opens the `confirm/1` dialog with `id`."
+  def show_confirm(js \\ %JS{}, id) do
+    js |> JS.show(to: "##{id}", display: "flex") |> JS.focus_first(to: "##{id} form")
+  end
+
+  @doc "Closes the `confirm/1` dialog with `id`."
+  def hide_confirm(js \\ %JS{}, id), do: JS.hide(js, to: "##{id}")
+
+  # ── Filter Chips ──────────────────────────────────────────────────────
+
+  @doc """
+  A row of filter chips that patch the URL, so a filtered view can be
+  linked and survives a reload. `options` are `{value, label}` pairs; `to`
+  builds the path for a value.
+  """
+  attr(:id, :string, required: true)
+  attr(:options, :list, required: true)
+  attr(:selected, :any, default: nil)
+  attr(:to, :any, required: true, doc: "fn value -> path end")
+  attr(:label, :string, default: "Filter")
+
+  def filter_chips(assigns) do
+    ~H"""
+    <nav id={@id} aria-label={@label} class="flex flex-wrap gap-2">
+      <.link
+        :for={{value, label} <- @options}
+        patch={@to.(value)}
+        aria-current={to_string(value) == to_string(@selected) && "true"}
+        class={[
+          "btn btn-sm",
+          (to_string(value) == to_string(@selected) && "btn-primary") || "btn-ghost"
+        ]}
+      >
+        {label}
+      </.link>
+    </nav>
     """
   end
 end

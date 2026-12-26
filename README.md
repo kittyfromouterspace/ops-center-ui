@@ -32,7 +32,7 @@ Use the public GitHub repository from each Phoenix application:
 ~~~elixir
 defp deps do
   [
-    {:ops_center_ui, github: "kittyfromouterspace/ops-center-ui", tag: "v1.1.0"}
+    {:ops_center_ui, github: "kittyfromouterspace/ops-center-ui", tag: "v1.2.0"}
   ]
 end
 ~~~
@@ -57,6 +57,7 @@ defp html_helpers do
     import OpsCenter.Ui.CoreComponents
     import OpsCenter.Ui.CyberComponents
     import OpsCenter.Ui.ClockComponents
+    import OpsCenter.Ui.TimeComponents
     import OpsCenter.Ui.LayoutComponents
 
     alias MyAppWeb.Layouts
@@ -98,10 +99,11 @@ Use Tailwind utilities for local layout and shared CSS classes for shared visual
 Merge the shared hooks into the application's LiveSocket hooks and initialize the theme before connecting:
 
 ~~~javascript
-import {hooks as opscenterUiHooks} from "../../deps/ops_center_ui/priv/js/hooks"
+import {hooks as opscenterUiHooks, localTimes} from "../../deps/ops_center_ui/priv/js/hooks"
 import {initTheme} from "../../deps/ops_center_ui/priv/js/theme"
 
 initTheme("system")
+localTimes() // <.time> shows the viewer's local time (UTC on hover)
 
 let liveSocket = new LiveSocket("/live", Socket, {
   hooks: {...opscenterUiHooks},
@@ -121,10 +123,11 @@ Do not add inline script tags to HEEx. Shared hooks are external JavaScript. Col
 Core Phoenix building blocks and the default choices for forms and generic data display.
 
 - flash: info and error notices that clear on click
-- button: a button or Phoenix navigation link
+- button: a button or Phoenix navigation link; `variant` (primary, secondary, danger, ghost), `size` (xs, sm, md), `confirm` (browser confirmation) and `disabled_reason` (disables it and says why, as a tooltip and to screen readers)
 - input: regular inputs, checkboxes, selects, textareas, hidden values, labels, and errors
+- field: input plus help text under it
 - header: a conventional local section heading with subtitle and actions slots
-- table: generic tables, including LiveView stream support
+- table: generic tables, including LiveView stream support; an `:empty` slot for an empty list, and `hide_below={:md}` on a column to drop it on narrow screens
 - list: key/value-like lists
 - icon: bundled Heroicons
 - metric: compact shared metric format
@@ -154,13 +157,13 @@ Cyberdeck primitives for operational pages.
 
 #### page_header
 
-page_header is the standard page-level header across all applications. It renders the green tactical title, // marker, subtitle, and HUD divider. Put page actions in the actions slot:
+page_header is the standard page-level header across all applications. It renders the green tactical title, the decorative // marker (hidden from screen readers), subtitle, and HUD divider. The title is shown as typed, so host, database and project names keep their case; write titles and subtitles in sentence case. Detail pages pass `breadcrumbs`, parent first, with a nil path for the current page: `breadcrumbs={[{"Servers", ~p"/servers"}, {@server.name, nil}]}`. Put page actions in the actions slot:
 
 ~~~heex
 <.page_header
   id="mission-control-header"
   title="Mission Control"
-  subtitle="Deployment posture and active operations"
+  subtitle="Every mission at a glance."
 >
   <:actions>
     <.button id="refresh-mission-control" phx-click="refresh">
@@ -175,7 +178,7 @@ Use this instead of a page-specific h1. Preserve the page ID for tests and brows
 
 #### Status and data components
 
-- status_badge status={@status}: semantic success, warning, error, info, or neutral badge
+- status_badge status={@status} label={...}: badge coloured by `OpsCenter.Ui.Status.tone/1` (see "One status vocabulary"); `label` sets the words, otherwise the status is humanised in sentence case
 - metric_gauge label="CPU" value={@cpu_percent}: percentage gauge clamped to 0..100
 - summary_metric: compact icon, value, and context for dashboard metric bands
 - stat_card: compact summary value, not a whole page section
@@ -184,7 +187,9 @@ Use this instead of a page-specific h1. Preserve the page ID for tests and brows
 - health_grid checks={@checks}: compact check grid; each check has status and check_type
 - action_button: simple event button; pushes %{id: value}
 - tab_nav: peer views with active tab
-- empty_state: missing data feed
+- empty_state: what is missing, in one sentence, with an `:action` slot for what to do next
+- confirm: a dialog that states the effect of an action, opened with `show_confirm/1`; `type_to_confirm` makes the user type a name before a destructive action
+- filter_chips: a row of filters that patch the URL
 
 Examples:
 
@@ -215,6 +220,30 @@ Examples:
 ~~~
 
 Use a regular button when an action payload differs from %{id: value}. Do not pass untrusted HTML to log_viewer.
+
+#### One status vocabulary
+
+`OpsCenter.Ui.Status.tone/1` maps every status to one of five tones, so the same status has the same colour everywhere:
+
+| Tone | Statuses |
+| --- | --- |
+| ok | running, healthy, converged, ready, done, active, ok, online, passing, completed, deployed, succeeded |
+| info (in progress) | pending, queued, building, deploying, draining, swapping, provisioning, starting, stopping, replicating, in_progress, scheduled, maintenance |
+| warning (needs attention) | degraded, drift, paused, soaking, stale, awaiting_approval, warning, rolled_back |
+| error | failed, down, critical, unreachable, rejected, error, errored, offline |
+| neutral | unknown, stopped, none, archived, cancelled, and anything else |
+
+The application chooses the words (pass `label`); the library chooses the colour.
+
+### OpsCenter.Ui.TimeComponents
+
+#### time
+
+`<.time at={@deployed_at} />` is the one way to show a point in time. It renders `<time datetime="ISO">` with UTC text and a UTC tooltip; `localTimes()` from hooks.js rewrites the text to the viewer's local time. `format` is `:datetime` (default), `:date` or `:relative` ("42 minutes ago", "3 days ago", then the date after a week). A NaiveDateTime is taken as UTC; nil renders a dash.
+
+~~~heex
+<.time at={@build.finished_at} format={:relative} />
+~~~
 
 ### OpsCenter.Ui.LayoutComponents
 
@@ -350,6 +379,8 @@ Rules for new pages:
 6. Keep repeated items in one grid or list; do not put cards inside cards.
 7. Use LiveView streams for growing collections.
 8. Prefix application-specific classes with the application name.
+9. Text is at least 12px (`text-xs`) and at least `/70` opacity on base-content; the shared components hold to this.
+10. Show times with `<.time>`, statuses with `status_badge`, empty lists with `empty_state` and an action.
 
 ## Accessibility and Testing
 
@@ -423,6 +454,8 @@ The pinned decimal advisory is an ecosystem constraint documented by ops_center;
 | lib/ops_center/ui/cyber_components.ex | Cyberdeck status, gauges, cards, headers, tabs |
 | lib/ops_center/ui/layout_components.ex | App header, navigation, themes, flash group |
 | lib/ops_center/ui/clock_components.ex | Client-side local clock |
+| lib/ops_center/ui/time_components.ex | Points in time: local time, UTC on hover |
+| lib/ops_center/ui/status.ex | The status vocabulary: status to tone |
 | priv/css/ops_center_ui.css | Shared tokens and visual primitives |
 | priv/js/theme.js | Theme persistence and switching |
 | priv/js/hooks.js | Shared LiveView hooks |
