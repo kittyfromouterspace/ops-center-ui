@@ -320,6 +320,19 @@ defmodule OpsCenter.Ui.SharedComponentsTest do
     end
   end
 
+  describe "scanline overlay" do
+    test "is reduced, sits below dialogs and is off for reduced motion" do
+      css = File.read!("priv/css/ops_center_ui.css")
+      [rule] = Regex.run(~r/#scanline-overlay \{[^}]*\}/, css)
+
+      assert rule =~ "z-index: 40;"
+      assert rule =~ "rgb(0 0 0 / 0.04)"
+
+      assert css =~
+               ~r/@media \(prefers-reduced-motion: reduce\) \{[^@]*#scanline-overlay \{\s*display: none;/
+    end
+  end
+
   describe "legibility" do
     test "no shared component uses text below 12px" do
       for file <- Path.wildcard("lib/ops_center/ui/*.ex") do
